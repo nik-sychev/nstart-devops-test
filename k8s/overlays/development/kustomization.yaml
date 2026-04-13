@@ -1,0 +1,8 @@
+apiVersion: cxx/v1
+kind: Kustomization
+namespace: test-service-dev
+resources:
+  - ../../base
+images:
+  - name: repo.nstart.local/test-service
+    newTag: latest
