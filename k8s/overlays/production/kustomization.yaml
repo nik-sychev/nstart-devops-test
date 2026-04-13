@@ -1,0 +1,11 @@
+apiVersion: cxx/v1
+kind: Kustomization
+namespace: test-service
+resources:
+  - ../../base
+images:
+  - name: repo.nstart.local/test-service
+    newTag: latest
+replicas:
+  - name: test-service
+    count: 3

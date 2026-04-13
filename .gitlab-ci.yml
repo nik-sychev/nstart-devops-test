@@ -1,0 +1,82 @@
+# Основные стадии - прямая сборка, сборка контейнера и его публикация, деплой в кластер k8s
+stages:
+  - build
+  - publish
+  - deploy
+
+# Указание CI_REGISTRY_IMAGE позволяет назначить имя образа в приватном корпоративном репозитории для хранения артефактов
+variables:
+  IMAGE_NAME: "${CI_REGISTRY_IMAGE}"
+
+# Собираем образ "в лоб" и проверяем его работу для подстраховки, что при деплое в кластер мы не получим dead pod
+build:
+  stage: build
+  # Выбираем образ с явным указанием версии для нивелирования проблем совместимости
+  image: debian:12-slim
+  script:
+    - apt-get update && apt-get install -y --no-install-recommends g++ cmake make curl
+    - cmake -S . -B build && cmake --build build
+    # Проверяем, что сервис корректно работает в соответствии со спецификацией API
+    - ./build/test-service 9999 &
+    - sleep 1
+    - curl -sf http://localhost:9999/compute?value=7 | grep -q '"square":49' || exit 1
+    - kill %1
+  # Условия запуска job - при merge request, когда слияние идет в основную ветку репозитория
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+
+docker-publish:
+  stage: publish
+  # DIND требует директивы privileged = true в конфигурации runner
+  image: docker:27
+  services:
+    - docker:27-dind
+  # Если корпоративный репозиторий не поддерживает анонимный push
+  before_script:
+    - docker login -u "$CI_REGISTRY_USER" -p "$CI_REGISTRY_PASSWORD" "$CI_REGISTRY"
+  script:
+    # Генерируем тэг по коммиту, позволяет отслеживать изменения в репозитории образов
+    - TAG="${CI_COMMIT_SHORT_SHA}"
+    - docker build -t "${IMAGE_NAME}:${TAG}" .
+    - docker push "${IMAGE_NAME}:${TAG}"
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+
+# Деплой в кластер разработки (staging)
+deploy-staging:
+  stage: deploy
+  image: bitnami/kubectl:latest
+  script:
+    - cd k8s/overlays/development
+    # Указываем версию (образ) для деплоя
+    - kustomize edit set image "repo.nstart.local/test-service=${IMAGE_NAME}:${CI_COMMIT_SHORT_SHA}"
+    # Обновляем стейт кластера
+    - kubectl apply -k .
+    # Ожидаем статус по результатам обновления стейта кластера для дополнительного контроля
+    - kubectl -n test-service-dev rollout status deployment/test-service --timeout=120s
+  # Деплой ведем в dev среду
+  environment:
+    name: dev
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+
+# Деплой в кластер прода (production), деплой в прод возможен в ручном режиме для дополнительной подстраховки
+deploy-production:
+  stage: deploy
+  image: bitnami/kubectl:latest
+  script:
+    - cd k8s/overlays/production
+    # Указываем версию (образ) для деплоя
+    - kustomize edit set image "repo.nstart.local/test-service=${IMAGE_NAME}:${CI_COMMIT_SHORT_SHA}"
+    # Обновляем стейт кластера
+    - kubectl apply -k .
+    # Ожидаем статус по результатам обновления стейта кластера для дополнительного контроля
+    - kubectl -n test-service rollout status deployment/test-service --timeout=120s
+  # Деплой ведем в prod среду
+  environment:
+    name: production
+  when: manual
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH

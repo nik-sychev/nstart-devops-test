@@ -1,0 +1,14 @@
+.git
+
+# Pipeline конфиг
+.gitlab-ci.yml
+
+# Манифесты kubernetes
+k8s/
+
+# Артефакты предыдущих сборок
+build/
+
+# Справочная информация
+README.md
+feedback.md

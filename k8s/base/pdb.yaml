@@ -1,0 +1,13 @@
+# https://kubernetes.io/docs/tasks/run-application/configure-pdb/
+
+apiVersion: v1
+kind: PodDisruptionBudget
+metadata:
+  name: test-service
+  labels:
+    app.kubernetes.io/name: test-service
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: test-service

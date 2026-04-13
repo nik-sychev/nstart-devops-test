@@ -1,0 +1,8 @@
+# https://kubectl.docs.kubernetes.io/guides/introduction/kustomize/
+
+apiVersion: v1
+kind: Kustomization
+resources:
+  - deployment.yaml
+  - service.yaml
+  - pdb.yaml
